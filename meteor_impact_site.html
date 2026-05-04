@@ -1,0 +1,1494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>METEOR IMPACT // PHYSICS-BASED TERRAIN DEFORMATION FOR BLENDER</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@300;400;500;600;700&family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* =========================================================
+     METEOR IMPACT — marketing site
+     Aesthetic: tactical telemetry / mission control / void
+     ========================================================= */
+  :root {
+    --void:        #050508;
+    --void-2:      #0a0a10;
+    --panel:       #0d0e15;
+    --panel-2:     #14151e;
+    --rule:        #1e1f2a;
+    --rule-bright: #2a2c3c;
+    --ink:         #e8e8ec;
+    --ink-mid:     #a4a6b3;
+    --ink-dim:     #6b6d78;
+    --plasma:      #ff5e1f;
+    --plasma-2:    #ffaa3d;
+    --plasma-deep: #c43a00;
+    --cyan:        #00d4ff;
+    --warn:        #ff2d4a;
+    --grid:        rgba(255, 94, 31, 0.06);
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--void);
+    color: var(--ink);
+    font-family: 'Manrope', -apple-system, sans-serif;
+    font-weight: 400;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    cursor: default;
+  }
+  ::selection { background: var(--plasma); color: var(--void); }
+
+  /* ---- starfield canvas ---- */
+  #stars {
+    position: fixed; inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  /* ---- grain overlay ---- */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 100;
+    background-image:
+      url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    opacity: 0.04;
+    mix-blend-mode: overlay;
+  }
+
+  /* ---- scan line ---- */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 99;
+    background:
+      repeating-linear-gradient(0deg,
+        rgba(255,255,255,0.018) 0,
+        rgba(255,255,255,0.018) 1px,
+        transparent 1px,
+        transparent 3px);
+  }
+
+  /* ---- shared utilities ---- */
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 0 32px; position: relative; z-index: 2; }
+  .mono { font-family: 'Space Mono', monospace; }
+  .display { font-family: 'Chakra Petch', sans-serif; }
+  .label {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .label-plasma {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--plasma);
+  }
+
+  /* ---- HUD corner brackets ---- */
+  .hud {
+    position: relative;
+  }
+  .hud::before, .hud::after,
+  .hud > .hud-tl, .hud > .hud-tr,
+  .hud > .hud-bl, .hud > .hud-br {
+    content: ''; position: absolute;
+    width: 14px; height: 14px;
+    border: 1px solid var(--plasma);
+    pointer-events: none;
+  }
+  .hud::before { top: -1px; left: -1px; border-right: none; border-bottom: none; }
+  .hud::after  { top: -1px; right: -1px; border-left: none; border-bottom: none; }
+  .hud > .hud-bl { bottom: -1px; left: -1px; border-right: none; border-top: none; }
+  .hud > .hud-br { bottom: -1px; right: -1px; border-left: none; border-top: none; }
+
+  /* =========================================================
+     HEADER NAV (light, embeddable in iframe)
+     ========================================================= */
+  .nav-bar {
+    padding: 24px 0;
+    border-bottom: 1px solid var(--rule);
+    background: rgba(5, 5, 8, 0.7);
+    backdrop-filter: blur(8px);
+    position: relative;
+    z-index: 50;
+  }
+  .nav-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 32px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 12px;
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: 0.08em;
+  }
+  .brand-mark {
+    width: 28px; height: 28px;
+    border: 1px solid var(--plasma);
+    display: grid; place-items: center;
+    position: relative;
+  }
+  .brand-mark::after {
+    content: '';
+    width: 8px; height: 8px;
+    background: var(--plasma);
+    box-shadow: 0 0 16px var(--plasma);
+  }
+  .brand-name { color: var(--ink); }
+  .brand-version {
+    font-family: 'Space Mono', monospace;
+    color: var(--plasma);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+  }
+  .nav-links {
+    display: flex; gap: 28px; list-style: none;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .nav-links a {
+    color: var(--ink-mid);
+    text-decoration: none;
+    transition: color 0.15s;
+  }
+  .nav-links a:hover { color: var(--plasma); }
+  .nav-cta {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--void);
+    background: var(--plasma);
+    padding: 10px 20px;
+    text-decoration: none;
+    transition: all 0.2s;
+    box-shadow: 0 0 24px rgba(255, 94, 31, 0.4);
+  }
+  .nav-cta:hover {
+    background: var(--plasma-2);
+    box-shadow: 0 0 32px rgba(255, 94, 31, 0.7);
+  }
+  @media (max-width: 760px) {
+    .nav-links { display: none; }
+  }
+
+  /* =========================================================
+     HERO
+     ========================================================= */
+  .hero {
+    position: relative;
+    padding: 80px 0 100px;
+    border-bottom: 1px solid var(--rule);
+    overflow: hidden;
+    min-height: 88vh;
+    display: flex;
+    align-items: center;
+  }
+  .hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse at 80% 20%, rgba(255, 94, 31, 0.18) 0%, transparent 50%),
+      radial-gradient(ellipse at 20% 80%, rgba(0, 212, 255, 0.06) 0%, transparent 60%);
+    pointer-events: none;
+  }
+  .hero-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+    pointer-events: none;
+  }
+  .hero-inner {
+    width: 100%;
+    position: relative;
+    z-index: 3;
+  }
+  .hero-status {
+    display: flex; align-items: center; gap: 14px;
+    margin-bottom: 32px;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ink-mid);
+  }
+  .status-dot {
+    width: 8px; height: 8px;
+    background: var(--plasma);
+    border-radius: 50%;
+    animation: pulse-dot 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(255, 94, 31, 0.6); }
+    50% { opacity: 0.4; box-shadow: 0 0 0 10px rgba(255, 94, 31, 0); }
+  }
+  .hero-title {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 700;
+    font-size: clamp(56px, 11vw, 180px);
+    line-height: 0.88;
+    letter-spacing: -0.025em;
+    text-transform: uppercase;
+    margin-bottom: 32px;
+    color: var(--ink);
+  }
+  .hero-title .ti-row {
+    display: block;
+    overflow: hidden;
+  }
+  .hero-title .ti-inner {
+    display: block;
+    transform: translateY(110%);
+    animation: rise-up 0.9s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+  }
+  .hero-title .ti-row:nth-child(1) .ti-inner { animation-delay: 0.1s; }
+  .hero-title .ti-row:nth-child(2) .ti-inner { animation-delay: 0.25s; }
+  .hero-title .accent { color: var(--plasma); }
+  @keyframes rise-up {
+    to { transform: translateY(0); }
+  }
+
+  .hero-line {
+    height: 1px;
+    background: linear-gradient(90deg, var(--plasma) 0%, transparent 100%);
+    width: 0;
+    animation: line-grow 1.2s 0.5s ease-out forwards;
+    margin-bottom: 32px;
+  }
+  @keyframes line-grow {
+    to { width: 100%; }
+  }
+
+  .hero-meta {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 64px;
+    opacity: 0;
+    animation: fade-up 0.8s 0.7s ease-out forwards;
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .hero-tagline {
+    font-family: 'Manrope', sans-serif;
+    font-size: 18px;
+    line-height: 1.55;
+    color: var(--ink-mid);
+    max-width: 520px;
+    font-weight: 400;
+  }
+  .hero-tagline strong { color: var(--ink); font-weight: 600; }
+  .hero-telemetry {
+    border-left: 1px solid var(--rule);
+    padding-left: 32px;
+    display: grid;
+    gap: 14px;
+    align-content: start;
+  }
+  .telem-row {
+    display: flex; justify-content: space-between;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+  }
+  .telem-row .k { color: var(--ink-dim); text-transform: uppercase; }
+  .telem-row .v { color: var(--plasma); }
+
+  .hero-cta-row {
+    display: flex; gap: 16px;
+    margin-top: 48px;
+    opacity: 0;
+    animation: fade-up 0.8s 0.9s ease-out forwards;
+    flex-wrap: wrap;
+  }
+  .btn-primary {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--void);
+    background: var(--plasma);
+    padding: 18px 32px;
+    text-decoration: none;
+    display: inline-flex; align-items: center; gap: 12px;
+    transition: all 0.2s;
+    border: 1px solid var(--plasma);
+    position: relative;
+  }
+  .btn-primary::after {
+    content: '→';
+    transition: transform 0.2s;
+  }
+  .btn-primary:hover {
+    background: var(--plasma-2);
+    box-shadow: 0 0 40px rgba(255, 94, 31, 0.6);
+  }
+  .btn-primary:hover::after { transform: translateX(4px); }
+  .btn-secondary {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ink);
+    background: transparent;
+    padding: 18px 32px;
+    text-decoration: none;
+    display: inline-flex; align-items: center; gap: 12px;
+    border: 1px solid var(--rule-bright);
+    transition: all 0.2s;
+  }
+  .btn-secondary:hover {
+    border-color: var(--plasma);
+    color: var(--plasma);
+  }
+
+  @media (max-width: 760px) {
+    .hero-meta { grid-template-columns: 1fr; gap: 32px; }
+    .hero-telemetry { border-left: none; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 24px; }
+  }
+
+  /* =========================================================
+     TELEMETRY MARQUEE
+     ========================================================= */
+  .marquee {
+    border-bottom: 1px solid var(--rule);
+    background: var(--void-2);
+    overflow: hidden;
+    padding: 18px 0;
+  }
+  .marquee-track {
+    display: flex;
+    gap: 48px;
+    white-space: nowrap;
+    animation: scroll-left 60s linear infinite;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  .marquee-track > span {
+    color: var(--ink-mid);
+    display: inline-flex; align-items: center; gap: 16px;
+  }
+  .marquee-track > span::after {
+    content: '◆';
+    color: var(--plasma);
+    font-size: 8px;
+  }
+  @keyframes scroll-left {
+    from { transform: translateX(0); }
+    to   { transform: translateX(-50%); }
+  }
+
+  /* =========================================================
+     IMPACT METRICS — counters
+     ========================================================= */
+  .metrics {
+    padding: 100px 0;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+  }
+  .metrics-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-bottom: 56px;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .section-tag {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--plasma);
+  }
+  .section-tag::before {
+    content: '';
+    width: 24px; height: 1px;
+    background: var(--plasma);
+  }
+  .section-h2 {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: clamp(36px, 5vw, 64px);
+    line-height: 1;
+    letter-spacing: -0.015em;
+    text-transform: uppercase;
+    margin-top: 16px;
+    max-width: 760px;
+  }
+  .section-h2 .accent { color: var(--plasma); }
+  .metrics-sub {
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: var(--ink-dim);
+    letter-spacing: 0.1em;
+    max-width: 280px;
+    text-align: right;
+    line-height: 1.7;
+  }
+
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    border: 1px solid var(--rule);
+    background: var(--panel);
+  }
+  .metric {
+    padding: 32px 28px;
+    border-right: 1px solid var(--rule);
+    position: relative;
+  }
+  .metric:last-child { border-right: none; }
+  .metric-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    margin-bottom: 16px;
+    display: flex; justify-content: space-between;
+  }
+  .metric-label .id { color: var(--plasma); }
+  .metric-value {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 700;
+    font-size: clamp(36px, 4vw, 56px);
+    line-height: 1;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .metric-unit {
+    font-size: 16px;
+    color: var(--plasma);
+    margin-left: 4px;
+    font-weight: 500;
+  }
+  .metric-bar {
+    height: 2px;
+    background: var(--rule-bright);
+    margin-top: 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .metric-bar::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: var(--plasma);
+    width: 0;
+    transition: width 1.5s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .metric.in-view .metric-bar::after { width: var(--bar-w, 70%); }
+
+  @media (max-width: 980px) {
+    .metric-grid { grid-template-columns: repeat(2, 1fr); }
+    .metric { border-right: none; border-bottom: 1px solid var(--rule); }
+    .metric:nth-child(odd) { border-right: 1px solid var(--rule); }
+    .metric:nth-last-child(-n+2) { border-bottom: none; }
+  }
+
+  /* =========================================================
+     FEATURES — asymmetric blocks
+     ========================================================= */
+  .features {
+    padding: 100px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .features-head { margin-bottom: 64px; }
+  .feat-grid {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+  }
+  .feat {
+    background: var(--panel);
+    padding: 40px 36px;
+    position: relative;
+    transition: background 0.3s;
+    overflow: hidden;
+  }
+  .feat:hover { background: var(--panel-2); }
+  .feat:hover .feat-num { color: var(--plasma); }
+  .feat-num {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: var(--ink-dim);
+    margin-bottom: 24px;
+    transition: color 0.3s;
+  }
+  .feat-title {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 28px;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+    color: var(--ink);
+  }
+  .feat-desc {
+    font-family: 'Manrope', sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--ink-mid);
+  }
+  .feat-icon {
+    position: absolute;
+    top: 36px; right: 36px;
+    width: 24px; height: 24px;
+    color: var(--plasma);
+    opacity: 0.6;
+  }
+  .feat.col-7 { grid-column: span 7; }
+  .feat.col-5 { grid-column: span 5; }
+  .feat.col-4 { grid-column: span 4; }
+  .feat.col-8 { grid-column: span 8; }
+  .feat.col-6 { grid-column: span 6; }
+  .feat.col-12 { grid-column: span 12; }
+
+  .feat-large {
+    min-height: 360px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .feat-large .feat-title { font-size: 40px; }
+  .feat-visual {
+    margin-top: 32px;
+    height: 180px;
+    background:
+      linear-gradient(180deg, transparent 0%, rgba(255, 94, 31, 0.08) 100%),
+      repeating-linear-gradient(90deg, var(--rule) 0, var(--rule) 1px, transparent 1px, transparent 32px),
+      repeating-linear-gradient(0deg, var(--rule) 0, var(--rule) 1px, transparent 1px, transparent 32px);
+    border: 1px solid var(--rule);
+    position: relative;
+    overflow: hidden;
+  }
+  .feat-visual::before {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0; right: 0;
+    height: 60%;
+    background: radial-gradient(ellipse at 50% 100%, var(--plasma) 0%, transparent 50%);
+    opacity: 0.3;
+  }
+  .feat-visual svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  @media (max-width: 980px) {
+    .feat-grid { grid-template-columns: 1fr; }
+    .feat[class*="col-"] { grid-column: span 1; }
+  }
+
+  /* =========================================================
+     SHOWCASE / DEMO
+     ========================================================= */
+  .showcase {
+    padding: 100px 0;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+  }
+  .showcase-head { margin-bottom: 56px; }
+  .demo-frame {
+    border: 1px solid var(--rule);
+    background: var(--panel);
+    aspect-ratio: 16 / 9;
+    position: relative;
+    overflow: hidden;
+  }
+  .demo-frame .placeholder {
+    position: absolute; inset: 0;
+    display: grid; place-items: center;
+    background:
+      radial-gradient(circle at 50% 60%, rgba(255, 94, 31, 0.15) 0%, transparent 60%),
+      var(--panel);
+  }
+  .demo-frame .placeholder-text {
+    text-align: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .demo-frame .placeholder-text strong {
+    display: block;
+    color: var(--plasma);
+    font-size: 16px;
+    margin-bottom: 8px;
+    font-family: 'Chakra Petch', sans-serif;
+    letter-spacing: 0.15em;
+  }
+  .demo-corners > span {
+    position: absolute;
+    width: 20px; height: 20px;
+    border: 1px solid var(--plasma);
+  }
+  .demo-corners > span:nth-child(1) { top: 12px; left: 12px; border-right: none; border-bottom: none; }
+  .demo-corners > span:nth-child(2) { top: 12px; right: 12px; border-left: none; border-bottom: none; }
+  .demo-corners > span:nth-child(3) { bottom: 12px; left: 12px; border-right: none; border-top: none; }
+  .demo-corners > span:nth-child(4) { bottom: 12px; right: 12px; border-left: none; border-top: none; }
+  .demo-overlay-text {
+    position: absolute;
+    bottom: 24px; left: 24px; right: 24px;
+    display: flex; justify-content: space-between;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+    pointer-events: none;
+  }
+
+  /* =========================================================
+     GALLERY GRID
+     ========================================================= */
+  .gallery {
+    padding: 100px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .gallery-head { margin-bottom: 56px; }
+  .gal-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+  .gal-item {
+    aspect-ratio: 4 / 3;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .gal-item:hover { border-color: var(--plasma); }
+  .gal-item .placeholder {
+    position: absolute; inset: 0;
+    display: grid; place-items: center;
+    background:
+      repeating-linear-gradient(45deg,
+        var(--panel) 0,
+        var(--panel) 12px,
+        var(--panel-2) 12px,
+        var(--panel-2) 24px);
+  }
+  .gal-item .gal-label {
+    position: absolute;
+    top: 14px; left: 14px;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--plasma);
+  }
+  .gal-item .gal-id {
+    position: absolute;
+    bottom: 14px; right: 14px;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--ink-dim);
+  }
+  .gal-item .gal-caption {
+    position: absolute;
+    bottom: 14px; left: 14px;
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+  @media (max-width: 760px) {
+    .gal-grid { grid-template-columns: 1fr 1fr; }
+  }
+
+  /* =========================================================
+     WORKFLOW
+     ========================================================= */
+  .workflow {
+    padding: 100px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .workflow-head { margin-bottom: 64px; }
+  .step-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    border-top: 1px solid var(--rule);
+    border-left: 1px solid var(--rule);
+  }
+  .step {
+    border-right: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    padding: 32px 28px;
+    position: relative;
+    min-height: 220px;
+  }
+  .step-num {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 700;
+    font-size: 64px;
+    line-height: 1;
+    color: var(--rule-bright);
+    margin-bottom: 24px;
+  }
+  .step.active .step-num { color: var(--plasma); }
+  .step-title {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 18px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 10px;
+  }
+  .step-desc {
+    font-family: 'Manrope', sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--ink-mid);
+  }
+  .step::before {
+    content: 'STEP';
+    position: absolute;
+    top: 24px; right: 24px;
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    color: var(--ink-dim);
+  }
+  @media (max-width: 980px) {
+    .step-grid { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 560px) {
+    .step-grid { grid-template-columns: 1fr; }
+  }
+
+  /* =========================================================
+     USE CASES
+     ========================================================= */
+  .usecases {
+    padding: 100px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .uc-head { margin-bottom: 64px; }
+  .uc-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+  .uc-card {
+    border: 1px solid var(--rule);
+    background: var(--panel);
+    padding: 36px 32px;
+    min-height: 320px;
+    display: flex; flex-direction: column;
+    position: relative;
+    transition: all 0.3s;
+  }
+  .uc-card:hover {
+    border-color: var(--plasma);
+    background: var(--panel-2);
+  }
+  .uc-id {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    color: var(--plasma);
+    margin-bottom: 32px;
+  }
+  .uc-title {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 700;
+    font-size: 32px;
+    line-height: 1;
+    text-transform: uppercase;
+    letter-spacing: -0.01em;
+    margin-bottom: 20px;
+  }
+  .uc-desc {
+    font-family: 'Manrope', sans-serif;
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--ink-mid);
+    flex-grow: 1;
+  }
+  .uc-tags {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid var(--rule);
+  }
+  .uc-tags span {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+    padding: 4px 10px;
+    border: 1px solid var(--rule);
+  }
+  @media (max-width: 980px) {
+    .uc-grid { grid-template-columns: 1fr; }
+  }
+
+  /* =========================================================
+     SPECS TABLE
+     ========================================================= */
+  .specs {
+    padding: 100px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .specs-grid {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 64px;
+  }
+  .specs-head h2 {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 48px;
+    line-height: 1;
+    text-transform: uppercase;
+    letter-spacing: -0.015em;
+    margin-top: 16px;
+  }
+  .specs-table {
+    border: 1px solid var(--rule);
+  }
+  .spec-row {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    border-bottom: 1px solid var(--rule);
+    padding: 18px 24px;
+    align-items: center;
+  }
+  .spec-row:last-child { border-bottom: none; }
+  .spec-row:nth-child(odd) { background: var(--panel); }
+  .spec-key {
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .spec-val {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 500;
+    font-size: 15px;
+    color: var(--ink);
+    letter-spacing: 0.02em;
+  }
+  .spec-val .hl { color: var(--plasma); }
+
+  @media (max-width: 980px) {
+    .specs-grid { grid-template-columns: 1fr; gap: 32px; }
+  }
+
+  /* =========================================================
+     CTA FINAL
+     ========================================================= */
+  .cta-final {
+    padding: 140px 0;
+    text-align: center;
+    position: relative;
+    border-bottom: 1px solid var(--rule);
+    overflow: hidden;
+  }
+  .cta-final::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(255, 94, 31, 0.12) 0%, transparent 60%);
+    pointer-events: none;
+  }
+  .cta-pretitle {
+    margin-bottom: 28px;
+    color: var(--plasma);
+  }
+  .cta-h {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 700;
+    font-size: clamp(48px, 8vw, 120px);
+    line-height: 0.9;
+    text-transform: uppercase;
+    letter-spacing: -0.025em;
+    margin-bottom: 32px;
+  }
+  .cta-h .accent { color: var(--plasma); }
+  .cta-sub {
+    font-family: 'Manrope', sans-serif;
+    font-size: 17px;
+    color: var(--ink-mid);
+    max-width: 580px;
+    margin: 0 auto 48px;
+    line-height: 1.6;
+  }
+
+  /* =========================================================
+     AUTHOR / FOOTER STRIP
+     ========================================================= */
+  .author {
+    padding: 60px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .author-inner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 32px;
+    flex-wrap: wrap;
+  }
+  .author-info {
+    display: flex; gap: 20px; align-items: center;
+  }
+  .author-avatar {
+    width: 56px; height: 56px;
+    border: 1px solid var(--plasma);
+    display: grid; place-items: center;
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 700;
+    color: var(--plasma);
+    font-size: 20px;
+    letter-spacing: 0.05em;
+  }
+  .author-meta { display: grid; gap: 4px; }
+  .author-name {
+    font-family: 'Chakra Petch', sans-serif;
+    font-weight: 600;
+    font-size: 18px;
+    letter-spacing: 0.03em;
+  }
+  .author-role {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+
+  .footer {
+    padding: 36px 0;
+    text-align: center;
+  }
+  .footer-text {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .footer-text .accent { color: var(--plasma); }
+
+  /* =========================================================
+     SCROLL REVEAL
+     ========================================================= */
+  .reveal {
+    opacity: 0;
+    transform: translateY(30px);
+    transition: opacity 0.8s cubic-bezier(0.2, 0.9, 0.3, 1),
+                transform 0.8s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .reveal.in-view {
+    opacity: 1;
+    transform: translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<!-- Animated star field -->
+<canvas id="stars"></canvas>
+
+<!-- ========================== NAV ========================== -->
+<nav class="nav-bar">
+  <div class="wrap nav-inner">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">METEOR&nbsp;IMPACT</span>
+      <span class="brand-version">v1.0.0</span>
+    </div>
+    <ul class="nav-links">
+      <li><a href="#metrics">Capabilities</a></li>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#workflow">Workflow</a></li>
+      <li><a href="#specs">Specs</a></li>
+    </ul>
+    <a class="nav-cta" href="#cta" target="_blank">Acquire</a>
+  </div>
+</nav>
+
+<!-- ========================== HERO ========================== -->
+<section class="hero">
+  <div class="hero-grid"></div>
+  <div class="wrap hero-inner">
+    <div class="hero-status">
+      <span class="status-dot"></span>
+      <span>SYS//STATUS &nbsp;·&nbsp; OPERATIONAL &nbsp;·&nbsp; BLENDER 3.6 → 5.x &nbsp;·&nbsp; GPU READY</span>
+    </div>
+
+    <h1 class="hero-title">
+      <span class="ti-row"><span class="ti-inner">Meteor</span></span>
+      <span class="ti-row"><span class="ti-inner"><span class="accent">Impact.</span></span></span>
+    </h1>
+
+    <div class="hero-line"></div>
+
+    <div class="hero-meta">
+      <p class="hero-tagline">
+        <strong>GPU-accelerated physics.</strong> Drop a meteor anywhere, set mass and velocity, watch the terrain deform in real-time. Crater geometry calculated from kinetic energy. Renders directly with Cycles or EEVEE.
+      </p>
+      <div class="hero-telemetry">
+        <div class="telem-row"><span class="k">// Engine</span><span class="v">GPU // CUDA / METAL</span></div>
+        <div class="telem-row"><span class="k">// Solver</span><span class="v">Image2D Displacement</span></div>
+        <div class="telem-row"><span class="k">// Physics</span><span class="v">Kinetic·Mass·Velocity</span></div>
+        <div class="telem-row"><span class="k">// License</span><span class="v">Royalty Free</span></div>
+      </div>
+    </div>
+
+    <div class="hero-cta-row">
+      <a class="btn-primary" href="#cta">Initiate Impact</a>
+      <a class="btn-secondary" href="#features">View Capabilities</a>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== MARQUEE ========================== -->
+<div class="marquee">
+  <div class="marquee-track">
+    <span>GPU-Accelerated Solver</span>
+    <span>Real-Time Terrain Deformation</span>
+    <span>Cycles &amp; EEVEE Compatible</span>
+    <span>Kinetic Energy Calculation</span>
+    <span>Procedural Crater Geometry</span>
+    <span>Image2D Displacement</span>
+    <span>Blender 3.6 → 5.x</span>
+    <span>Physics-Based</span>
+    <span>GPU-Accelerated Solver</span>
+    <span>Real-Time Terrain Deformation</span>
+    <span>Cycles &amp; EEVEE Compatible</span>
+    <span>Kinetic Energy Calculation</span>
+    <span>Procedural Crater Geometry</span>
+    <span>Image2D Displacement</span>
+    <span>Blender 3.6 → 5.x</span>
+    <span>Physics-Based</span>
+  </div>
+</div>
+
+<!-- ========================== METRICS ========================== -->
+<section class="metrics" id="metrics">
+  <div class="wrap">
+    <div class="metrics-head reveal">
+      <div>
+        <span class="section-tag">SECTION 01 // CAPABILITY MATRIX</span>
+        <h2 class="section-h2">Built for impact at <span class="accent">every scale.</span></h2>
+      </div>
+      <p class="metrics-sub">From small kinetic projectiles to extinction-event meteorites. The solver scales linearly with terrain resolution.</p>
+    </div>
+    <div class="metric-grid">
+      <div class="metric reveal" style="--bar-w: 92%;">
+        <div class="metric-label"><span>Resolution</span><span class="id">M.001</span></div>
+        <div class="metric-value"><span data-target="4096">0</span><span class="metric-unit">px²</span></div>
+        <div class="metric-bar"></div>
+      </div>
+      <div class="metric reveal" style="--bar-w: 88%;">
+        <div class="metric-label"><span>Solve Time</span><span class="id">M.002</span></div>
+        <div class="metric-value">&lt;<span data-target="50">0</span><span class="metric-unit">ms</span></div>
+        <div class="metric-bar"></div>
+      </div>
+      <div class="metric reveal" style="--bar-w: 100%;">
+        <div class="metric-label"><span>GPU Backend</span><span class="id">M.003</span></div>
+        <div class="metric-value"><span data-target="100">0</span><span class="metric-unit">%</span></div>
+        <div class="metric-bar"></div>
+      </div>
+      <div class="metric reveal" style="--bar-w: 75%;">
+        <div class="metric-label"><span>Render Engines</span><span class="id">M.004</span></div>
+        <div class="metric-value"><span data-target="2">0</span><span class="metric-unit">/2</span></div>
+        <div class="metric-bar"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== FEATURES ========================== -->
+<section class="features" id="features">
+  <div class="wrap">
+    <div class="features-head reveal">
+      <span class="section-tag">SECTION 02 // CORE SYSTEMS</span>
+      <h2 class="section-h2">Eight subsystems. <span class="accent">One trajectory.</span></h2>
+    </div>
+
+    <div class="feat-grid">
+      <!-- BIG hero feature -->
+      <div class="feat col-7 feat-large reveal">
+        <div>
+          <div class="feat-num">F.001 // FLAGSHIP</div>
+          <h3 class="feat-title">GPU-accelerated impact solver</h3>
+          <p class="feat-desc">Image2D displacement field calculated directly on the GPU. The terrain deforms in real time — no baking, no waiting. The solver scales from low-poly previz meshes to 4K subdivision surfaces without leaving the viewport.</p>
+        </div>
+        <div class="feat-visual">
+          <svg viewBox="0 0 400 180" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="g1" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stop-color="#ff5e1f" stop-opacity="0"/>
+                <stop offset="100%" stop-color="#ff5e1f" stop-opacity="0.4"/>
+              </linearGradient>
+            </defs>
+            <path d="M0,140 Q50,135 80,138 Q120,142 160,150 Q180,160 200,170 Q220,160 240,150 Q280,142 320,138 Q360,135 400,140 L400,180 L0,180 Z"
+                  fill="url(#g1)" stroke="#ff5e1f" stroke-width="1"/>
+            <circle cx="200" cy="50" r="4" fill="#ff5e1f"/>
+            <line x1="200" y1="50" x2="200" y2="170" stroke="#ff5e1f" stroke-width="1" stroke-dasharray="2,4" opacity="0.6"/>
+          </svg>
+        </div>
+      </div>
+      <div class="feat col-5 reveal">
+        <div class="feat-num">F.002</div>
+        <h3 class="feat-title">Kinetic Energy Model</h3>
+        <p class="feat-desc">Crater diameter is derived from real impact physics. Set mass and velocity; the solver computes E = ½mv² and shapes the resulting depression accordingly.</p>
+      </div>
+
+      <div class="feat col-4 reveal">
+        <div class="feat-num">F.003</div>
+        <h3 class="feat-title">Cycles Native</h3>
+        <p class="feat-desc">Displacement output is a true geometry deformation — Cycles renders the crater with full subsurface, raytraced AO, and adaptive subdivision support.</p>
+      </div>
+      <div class="feat col-4 reveal">
+        <div class="feat-num">F.004</div>
+        <h3 class="feat-title">EEVEE Realtime</h3>
+        <p class="feat-desc">For previz and animation, EEVEE renders the same displacement with no quality loss. Bake to texture for game export when needed.</p>
+      </div>
+      <div class="feat col-4 reveal">
+        <div class="feat-num">F.005</div>
+        <h3 class="feat-title">Multi-Impact Stacking</h3>
+        <p class="feat-desc">Place dozens of meteors. Each impact accumulates on the same displacement map. Build battlefield craters in seconds.</p>
+      </div>
+
+      <div class="feat col-6 reveal">
+        <div class="feat-num">F.006</div>
+        <h3 class="feat-title">Sidebar workflow</h3>
+        <p class="feat-desc">Everything lives in the View3D sidebar under "Meteor". One panel, all parameters: mass, velocity, angle of incidence, target geometry. No nodes, no setup.</p>
+      </div>
+      <div class="feat col-6 reveal">
+        <div class="feat-num">F.007</div>
+        <h3 class="feat-title">Procedural Rim &amp; Ejecta</h3>
+        <p class="feat-desc">The crater is more than a hole. The solver generates raised rims, fractal ejecta blankets, and secondary scarring — all parametric, all GPU-driven.</p>
+      </div>
+
+      <div class="feat col-12 reveal">
+        <div class="feat-num">F.008 // CORE</div>
+        <h3 class="feat-title">Compatible with the entire Blender pipeline</h3>
+        <p class="feat-desc">The deformed terrain is a standard Blender mesh — UV-unwrap it, sculpt on it, paint it, export it as FBX/GLB/OBJ. Meteor Impact is not a black box; it produces clean geometry that lives inside your existing workflow.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== SHOWCASE ========================== -->
+<section class="showcase">
+  <div class="wrap">
+    <div class="showcase-head reveal">
+      <span class="section-tag">SECTION 03 // VISUAL TELEMETRY</span>
+      <h2 class="section-h2">Watch the crater <span class="accent">form in real-time.</span></h2>
+    </div>
+    <div class="demo-frame reveal hud"><span class="hud-bl"></span><span class="hud-br"></span>
+      <div class="placeholder">
+        <div class="placeholder-text">
+          <strong>// VIDEO DEMO</strong>
+          16:9 placeholder · replace with screen recording
+        </div>
+      </div>
+      <div class="demo-corners">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="demo-overlay-text">
+        <span>// REC · 00:00:00 · 60FPS</span>
+        <span>SOLID HALLUCINATION // 2026</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== GALLERY ========================== -->
+<section class="gallery">
+  <div class="wrap">
+    <div class="gallery-head reveal">
+      <span class="section-tag">SECTION 04 // CAPTURED FRAMES</span>
+      <h2 class="section-h2">Sample <span class="accent">output.</span></h2>
+    </div>
+    <div class="gal-grid">
+      <div class="gal-item reveal hud"><span class="hud-bl"></span><span class="hud-br"></span>
+        <div class="placeholder"></div>
+        <span class="gal-label">// G.001</span>
+        <span class="gal-caption">Lunar Surface</span>
+        <span class="gal-id">CRATER · LRG</span>
+      </div>
+      <div class="gal-item reveal hud"><span class="hud-bl"></span><span class="hud-br"></span>
+        <div class="placeholder"></div>
+        <span class="gal-label">// G.002</span>
+        <span class="gal-caption">Battlefield</span>
+        <span class="gal-id">MULTI · ARRAY</span>
+      </div>
+      <div class="gal-item reveal hud"><span class="hud-bl"></span><span class="hud-br"></span>
+        <div class="placeholder"></div>
+        <span class="gal-label">// G.003</span>
+        <span class="gal-caption">Sci-Fi Planet</span>
+        <span class="gal-id">DEEP · IMPACT</span>
+      </div>
+      <div class="gal-item reveal hud"><span class="hud-bl"></span><span class="hud-br"></span>
+        <div class="placeholder"></div>
+        <span class="gal-label">// G.004</span>
+        <span class="gal-caption">Desert Strike</span>
+        <span class="gal-id">KINETIC · MED</span>
+      </div>
+      <div class="gal-item reveal hud"><span class="hud-bl"></span><span class="hud-br"></span>
+        <div class="placeholder"></div>
+        <span class="gal-label">// G.005</span>
+        <span class="gal-caption">Ice Sheet</span>
+        <span class="gal-id">FRACTURE · COLD</span>
+      </div>
+      <div class="gal-item reveal hud"><span class="hud-bl"></span><span class="hud-br"></span>
+        <div class="placeholder"></div>
+        <span class="gal-label">// G.006</span>
+        <span class="gal-caption">Terraform</span>
+        <span class="gal-id">EJECTA · CHAIN</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== WORKFLOW ========================== -->
+<section class="workflow" id="workflow">
+  <div class="wrap">
+    <div class="workflow-head reveal">
+      <span class="section-tag">SECTION 05 // OPERATIONAL SEQUENCE</span>
+      <h2 class="section-h2">Four steps to <span class="accent">impact.</span></h2>
+    </div>
+    <div class="step-grid">
+      <div class="step reveal active">
+        <div class="step-num">01</div>
+        <h3 class="step-title">Target Acquisition</h3>
+        <p class="step-desc">Select your terrain mesh. Any subdivided plane, displaced mesh, or sculpted surface works.</p>
+      </div>
+      <div class="step reveal active">
+        <div class="step-num">02</div>
+        <h3 class="step-title">Configure Payload</h3>
+        <p class="step-desc">Set mass, velocity, and angle of incidence in the sidebar. Live preview updates instantly.</p>
+      </div>
+      <div class="step reveal active">
+        <div class="step-num">03</div>
+        <h3 class="step-title">Initiate Impact</h3>
+        <p class="step-desc">Click. The GPU solver runs in real-time. Crater geometry, rim, and ejecta computed in milliseconds.</p>
+      </div>
+      <div class="step reveal active">
+        <div class="step-num">04</div>
+        <h3 class="step-title">Render &amp; Export</h3>
+        <p class="step-desc">Render with Cycles or EEVEE, or export the deformed mesh as FBX/GLB/OBJ for Unreal, Unity, or print.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== USE CASES ========================== -->
+<section class="usecases">
+  <div class="wrap">
+    <div class="uc-head reveal">
+      <span class="section-tag">SECTION 06 // DEPLOYMENT VECTORS</span>
+      <h2 class="section-h2">Three primary <span class="accent">applications.</span></h2>
+    </div>
+    <div class="uc-grid">
+      <div class="uc-card reveal">
+        <div class="uc-id">UC.001</div>
+        <h3 class="uc-title">Sci-Fi &amp; Space Art</h3>
+        <p class="uc-desc">Lunar surfaces, alien planetscapes, asteroid belts. Build scientifically plausible impact craters with adjustable rim sharpness, ejecta spread, and central peaks for complex craters.</p>
+        <div class="uc-tags"><span>Lunar</span><span>Mars</span><span>Exoplanet</span><span>Asteroid</span></div>
+      </div>
+      <div class="uc-card reveal">
+        <div class="uc-id">UC.002</div>
+        <h3 class="uc-title">VFX &amp; Cinematic</h3>
+        <p class="uc-desc">Battlefield craters, kinetic strikes, demolition aftermath. Stack multiple impacts with varied parameters for naturalistic destruction patterns. Perfect for previz and matte painting.</p>
+        <div class="uc-tags"><span>Cinematic</span><span>Previz</span><span>Battle</span><span>Demolition</span></div>
+      </div>
+      <div class="uc-card reveal">
+        <div class="uc-id">UC.003</div>
+        <h3 class="uc-title">Scientific ArchViz</h3>
+        <p class="uc-desc">Education, simulation, geological visualization. The kinetic-energy-based solver produces craters that match published planetary science models — useful for documentaries and academic work.</p>
+        <div class="uc-tags"><span>Education</span><span>Geology</span><span>Documentary</span><span>Simulation</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== SPECS ========================== -->
+<section class="specs" id="specs">
+  <div class="wrap">
+    <div class="specs-grid">
+      <div class="specs-head reveal">
+        <span class="section-tag">SECTION 07 // TECH SPEC</span>
+        <h2>Mission parameters.</h2>
+      </div>
+      <div class="specs-table reveal hud"><span class="hud-bl"></span><span class="hud-br"></span>
+        <div class="spec-row"><div class="spec-key">// Blender</div><div class="spec-val"><span class="hl">3.6</span> through <span class="hl">5.x</span></div></div>
+        <div class="spec-row"><div class="spec-key">// Render Engine</div><div class="spec-val">Cycles · EEVEE · Workbench</div></div>
+        <div class="spec-row"><div class="spec-key">// GPU Backend</div><div class="spec-val">CUDA · OptiX · Metal · OpenCL</div></div>
+        <div class="spec-row"><div class="spec-key">// Solver Type</div><div class="spec-val">Image2D Displacement · Procedural</div></div>
+        <div class="spec-row"><div class="spec-key">// Output</div><div class="spec-val">Native Blender Mesh · FBX · GLB · OBJ</div></div>
+        <div class="spec-row"><div class="spec-key">// Category</div><div class="spec-val">Physics · Mesh · Modifier</div></div>
+        <div class="spec-row"><div class="spec-key">// Author</div><div class="spec-val">Solid Hallucination</div></div>
+        <div class="spec-row"><div class="spec-key">// Version</div><div class="spec-val"><span class="hl">v1.0.0</span></div></div>
+        <div class="spec-row"><div class="spec-key">// License</div><div class="spec-val">GPL · Royalty Free Use</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== CTA FINAL ========================== -->
+<section class="cta-final" id="cta">
+  <div class="wrap">
+    <div class="cta-pretitle label-plasma reveal">// READY FOR DEPLOYMENT</div>
+    <h2 class="cta-h reveal">
+      Initiate<br>your first <span class="accent">impact.</span>
+    </h2>
+    <p class="cta-sub reveal">A single Blender addon. Real physics. GPU speed. Compatible with everything you already use. Available now on Superhive Market.</p>
+    <div class="reveal" style="display: inline-flex; gap: 16px; flex-wrap: wrap; justify-content: center;">
+      <a class="btn-primary" href="#" target="_blank">Acquire on Superhive</a>
+      <a class="btn-secondary" href="#" target="_blank">Read Documentation</a>
+    </div>
+  </div>
+</section>
+
+<!-- ========================== AUTHOR ========================== -->
+<section class="author">
+  <div class="wrap author-inner">
+    <div class="author-info">
+      <div class="author-avatar">SH</div>
+      <div class="author-meta">
+        <div class="author-name">Solid Hallucination</div>
+        <div class="author-role">// Carlo Caputo · Independent Tooling</div>
+      </div>
+    </div>
+    <div class="label">// SOLID&nbsp;HALLUCINATION&nbsp;//&nbsp;2026</div>
+  </div>
+</section>
+
+<!-- ========================== FOOTER ========================== -->
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer-text">
+      // METEOR&nbsp;IMPACT&nbsp;<span class="accent">v1.0.0</span>&nbsp;·&nbsp;BUILT&nbsp;WITH&nbsp;BLENDER&nbsp;PYTHON&nbsp;API&nbsp;·&nbsp;© 2026
+    </div>
+  </div>
+</footer>
+
+<script>
+  // ============ STARFIELD ============
+  (function() {
+    const c = document.getElementById('stars');
+    const ctx = c.getContext('2d');
+    let stars = [];
+    let w, h;
+
+    function resize() {
+      w = c.width = window.innerWidth;
+      h = c.height = window.innerHeight;
+      stars = [];
+      const count = Math.floor(w * h / 4500);
+      for (let i = 0; i < count; i++) {
+        stars.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          r: Math.random() * 1.2 + 0.2,
+          v: Math.random() * 0.04 + 0.01,
+          a: Math.random() * 0.7 + 0.1,
+          dir: Math.random() > 0.5 ? 1 : -1
+        });
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+      for (const s of stars) {
+        s.a += s.v * s.dir;
+        if (s.a > 0.95 || s.a < 0.1) s.dir *= -1;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        const isPlasma = s.r > 1.0;
+        ctx.fillStyle = isPlasma
+          ? `rgba(255, 94, 31, ${s.a * 0.9})`
+          : `rgba(255, 255, 255, ${s.a * 0.6})`;
+        if (isPlasma) {
+          ctx.shadowColor = 'rgba(255, 94, 31, 0.8)';
+          ctx.shadowBlur = 6;
+        } else {
+          ctx.shadowBlur = 0;
+        }
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+      requestAnimationFrame(draw);
+    }
+    resize();
+    draw();
+    window.addEventListener('resize', resize);
+  })();
+
+  // ============ SCROLL REVEAL + COUNTERS ============
+  (function() {
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in-view');
+          // counter
+          const counters = entry.target.querySelectorAll('[data-target]');
+          counters.forEach(c => {
+            if (c.dataset.done) return;
+            c.dataset.done = '1';
+            const target = parseInt(c.dataset.target, 10);
+            const dur = 1400;
+            const start = performance.now();
+            function tick(now) {
+              const t = Math.min((now - start) / dur, 1);
+              const eased = 1 - Math.pow(1 - t, 3);
+              c.textContent = Math.floor(target * eased).toLocaleString();
+              if (t < 1) requestAnimationFrame(tick);
+              else c.textContent = target.toLocaleString();
+            }
+            requestAnimationFrame(tick);
+          });
+        }
+      });
+    }, { threshold: 0.15 });
+
+    document.querySelectorAll('.reveal, .metric').forEach(el => observer.observe(el));
+  })();
+</script>
+
+</body>
+</html>
